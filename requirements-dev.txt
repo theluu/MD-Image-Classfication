@@ -4,3 +4,4 @@ scikit-learn>=1.2   # only used by tests to cross-check the metrics implementati
 onnx>=1.14          # optional: ONNX export in optimize.py
 onnxruntime>=1.15   # optional: ONNX Runtime benchmark in optimize.py
 ruff>=0.4
+gradio>=4.44         # optional: web demo (app.py)

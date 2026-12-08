@@ -16,6 +16,21 @@ Grad-CAM explainability → **INT8 quantization and ONNX export** for deployment
 *Top: test images. Bottom: Grad-CAM heat-maps showing the regions that drove each prediction
 (a green title means correct, red means wrong).*
 
+## Web demo
+
+![Web demo](assets/demo.png)
+
+```bash
+pip install gradio
+python app.py            # open http://127.0.0.1:7860   (--share for a temporary public link)
+```
+
+Upload any frontal chest X-ray, or click one of the bundled test examples. The demo shows the
+verdict, class probabilities, a Grad-CAM heat-map and the CPU inference time. You can switch
+between ResNet-18 and Res-SE-CNN, in FP32 or **INT8 quantized** form (about 7 ms vs 16 ms per image
+for ResNet-18). If no local training run exists, the weights are downloaded automatically from
+the GitHub release.
+
 ## Highlights
 
 | Area | What is implemented |
@@ -26,7 +41,8 @@ Grad-CAM explainability → **INT8 quantization and ONNX export** for deployment
 | **Metrics** | Accuracy, balanced accuracy, precision / recall (sensitivity) / specificity / F1 per class, macro & weighted F1, top-k, ROC-AUC, confusion matrix. Unit-tested against scikit-learn |
 | **Explainability** | Grad-CAM for every model (`predict.py --gradcam`) |
 | **Deployment** | Conv-BN fusion, dynamic & **static INT8 post-training quantization** (FX graph mode), TorchScript, ONNX + ONNX Runtime, with a benchmark of size, latency and accuracy |
-| **Engineering** | Modular package, CLI scripts, 27 pytest tests (unit + end-to-end), Ruff lint, GitHub Actions CI |
+| **Demo** | Gradio web app: upload an X-ray, switch between FP32 and INT8 models, see Grad-CAM and latency |
+| **Engineering** | Modular package, CLI scripts, 30 pytest tests (unit + end-to-end), Ruff lint, GitHub Actions CI |
 
 ## Results
 
@@ -286,6 +302,7 @@ speed-versus-accuracy trade-off visible.
 ├── evaluate.py            # evaluation CLI
 ├── predict.py             # inference + Grad-CAM CLI (.pt or quantized .ts)
 ├── optimize.py            # fusion, INT8 quantization, TorchScript/ONNX, benchmark
+├── app.py                 # Gradio web demo (upload → prediction + Grad-CAM)
 ├── scripts/
 │   ├── download_data.py   # dataset download (Hugging Face mirror or Roboflow API)
 │   └── make_assets.py     # README figures and tables
@@ -297,7 +314,7 @@ speed-versus-accuracy trade-off visible.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest            # 27 tests, about 3 minutes on CPU
+pytest            # 30 tests, about 3 minutes on CPU
 ruff check .
 ```
 
@@ -311,7 +328,7 @@ ruff check .
 * Grad-CAM sometimes highlights areas outside the lungs (labels, diaphragm). This is a known
   shortcut-learning risk. Lung segmentation or cropping would reduce it.
 * Ideas for future work: quantization-aware training, k-fold cross-validation, threshold
-  tuning for a target sensitivity, test-time augmentation, and a web demo (Gradio / FastAPI).
+  tuning for a target sensitivity, test-time augmentation, and hosting the demo on Hugging Face Spaces.
 
 ## References
 
@@ -323,4 +340,4 @@ ruff check .
 
 ## License
 
-Code: [MIT](LICENSE). Dataset: CC BY 4.0 (Roboflow Universe / Kermany et al.).
+Code: [MIT](LICENSE). Dataset and the example images in `assets/examples/`: CC BY 4.0 (Roboflow Universe / Kermany et al.).

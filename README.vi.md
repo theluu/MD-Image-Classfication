@@ -8,6 +8,19 @@ rồi **lượng tử hoá INT8 và xuất ONNX** để triển khai.
 
 ![Grad-CAM](assets/gradcam.jpg)
 
+## Giao diện web để thử model
+
+![Demo](assets/demo.png)
+
+```bash
+pip install gradio
+python app.py        # mở http://127.0.0.1:7860   (thêm --share để có link công khai tạm thời)
+```
+
+Bạn có thể upload ảnh X-quang ngực hoặc bấm vào ảnh mẫu. Giao diện hiển thị kết luận, xác suất từng lớp,
+bản đồ nhiệt Grad-CAM và thời gian suy luận. Có thể chuyển qua lại giữa ResNet-18 và Res-SE-CNN,
+bản FP32 hoặc bản INT8. Nếu máy chưa có trọng số, ứng dụng tự tải từ GitHub Release.
+
 ## Điểm nổi bật
 
 - **3 mô hình:** `simple_cnn` (baseline), `res_se_cnn` (CNN có residual connection và
@@ -24,7 +37,7 @@ rồi **lượng tử hoá INT8 và xuất ONNX** để triển khai.
   test so khớp với scikit-learn.
 - **Tối ưu cho triển khai:** gộp Conv+BN, dynamic quantization, **static PTQ INT8** (FX graph
   mode), TorchScript, ONNX Runtime, kèm benchmark kích thước, độ trễ và độ chính xác.
-- **Kỹ thuật phần mềm:** 27 test pytest, Ruff, CI trên GitHub Actions.
+- **Kỹ thuật phần mềm:** 30 test pytest, Ruff, CI trên GitHub Actions.
 
 ## Kết quả trên tập test (582 ảnh)
 

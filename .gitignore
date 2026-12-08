@@ -20,3 +20,9 @@ runs_logs_*.txt
 .DS_Store
 .idea/
 .vscode/
+
+# Demo app
+weights/
+.playwright-mcp/
+.gradio/
+flagged/
