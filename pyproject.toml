@@ -1,0 +1,24 @@
+[project]
+name = "md-image-classification"
+version = "1.0.0"
+description = "CNN image classification in PyTorch: chest X-ray pneumonia detection with training, metrics, Grad-CAM and INT8 quantisation"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+filterwarnings = [
+    "ignore::UserWarning:torch.*",
+    "ignore::DeprecationWarning",
+    "ignore::FutureWarning",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py39"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+ignore = ["B905", "UP007", "UP045"]

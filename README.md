@@ -1,0 +1,263 @@
+# MD Image Classification: Chest X-Ray Pneumonia Detection with CNNs
+
+🇻🇳 [Bản tiếng Việt](README.vi.md)
+
+[![CI](https://github.com/theluu/MD-Image-Classfication/actions/workflows/ci.yml/badge.svg)](https://github.com/theluu/MD-Image-Classfication/actions/workflows/ci.yml)
+![Python](https://img.shields.io/badge/python-3.9%2B-blue)
+![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c)
+![License](https://img.shields.io/badge/license-MIT-green)
+
+A complete, tested **PyTorch** pipeline for medical image classification: it detects
+**pneumonia in pediatric chest X-rays** (`NORMAL` vs `PNEUMONIA`). It covers the full
+lifecycle: dataset download → training on CPU / CUDA / Apple GPU → clinical metrics →
+Grad-CAM explainability → **INT8 quantization and ONNX export** for deployment.
+
+![Grad-CAM](assets/gradcam.jpg)
+*Top: test images. Bottom: Grad-CAM heat-maps showing the regions that drove each prediction
+(a green title means correct, red means wrong).*
+
+## Highlights
+
+| Area | What is implemented |
+|---|---|
+| **Models** | `simple_cnn` baseline · `res_se_cnn` (residual CNN + Squeeze-and-Excitation attention, trained from scratch) · `resnet18` (ImageNet transfer learning) |
+| **Training** | AdamW, warm-up + cosine LR, class-imbalance handling (weighted loss / oversampling), label smoothing, gradient clipping, EMA weights, early stopping, **resume after interruption** (`--resume auto`), AMP, `channels_last`, `torch.compile` |
+| **Hardware** | `--device auto | cpu | cuda | cuda:N | mps`: picks an NVIDIA GPU, then an Apple Metal GPU, then the CPU, and reports clear errors for unavailable devices |
+| **Metrics** | Accuracy, balanced accuracy, precision / recall (sensitivity) / specificity / F1 per class, macro & weighted F1, top-k, ROC-AUC, confusion matrix. Unit-tested against scikit-learn |
+| **Explainability** | Grad-CAM for every model (`predict.py --gradcam`) |
+| **Deployment** | Conv-BN fusion, dynamic & **static INT8 post-training quantization** (FX graph mode), TorchScript, ONNX + ONNX Runtime, with a benchmark of size, latency and accuracy |
+| **Engineering** | Modular package, CLI scripts, 27 pytest tests (unit + end-to-end), Ruff lint, GitHub Actions CI |
+
+## Results
+
+The models were trained on a 2019 MacBook Pro (Intel i7, AMD GPU via MPS) at **160×160**.
+Scores are on the **held-out test split (582 images)**, using the checkpoint with the best
+validation macro-F1.
+
+<!-- RESULTS_TABLE -->
+| Model | Params | Accuracy | Balanced acc. | Macro-F1 | ROC-AUC | Sensitivity (PNEUMONIA) | Specificity (PNEUMONIA) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `res_se_cnn` | 2.83 M | 95.19% | 94.03% | 0.9418 | 0.9871 | 96.84% | 91.23% |
+<!-- /RESULTS_TABLE -->
+
+| Learning curves | Confusion matrix (test) | ROC (test) |
+|---|---|---|
+| ![curves](assets/curves.png) | ![cm](assets/confusion_matrix_test.png) | ![roc](assets/roc_test.png) |
+
+### Optimization and quantization (CPU inference)
+
+<!-- QUANT_TABLE -->
+*Run `python optimize.py --checkpoint runs/res_se_cnn/best.pt --onnx` to produce this table.*
+<!-- /QUANT_TABLE -->
+
+**Why these metrics?** The dataset is imbalanced (73% `PNEUMONIA`), so a model that always
+predicts "pneumonia" would already reach 73% accuracy. **Balanced accuracy** and **macro-F1**
+give both classes equal weight. **Sensitivity** (missed pneumonia cases) and **specificity**
+(false alarms) are the numbers a clinician would ask for. **ROC-AUC** measures how well the
+model ranks cases regardless of the decision threshold.
+
+## Dataset
+
+[Chest X-Rays (Roboflow Universe)](https://universe.roboflow.com/mohamed-traore-2ekkp/chest-x-rays-qjmia/dataset/2),
+CC BY 4.0, derived from the Guangzhou Women and Children's Medical Center pediatric chest
+X-ray dataset (Kermany et al., *Cell* 2018). The ground-truth label of each image is its
+folder name.
+
+| Split | NORMAL | PNEUMONIA | Total |
+|---|---:|---:|---:|
+| train | 1,104 | 2,973 | 4,077 |
+| val | 304 | 861 | 1,165 |
+| test | 171 | 411 | 582 |
+
+```bash
+python scripts/download_data.py                       # Roboflow export mirrored on Hugging Face, no account needed
+# or straight from the Roboflow API (any Universe classification project works):
+export ROBOFLOW_API_KEY=xxxx
+python scripts/download_data.py --source roboflow --workspace mohamed-traore-2ekkp \
+    --project chest-x-rays-qjmia --version 2 --force
+```
+
+The loader works with any dataset in the `ImageFolder` layout, and Roboflow's `valid/`
+folder name is accepted:
+
+```text
+data/
+├── train/<class>/*.jpg
+├── val/<class>/*.jpg      (or valid/)
+└── test/<class>/*.jpg     (optional)
+```
+
+## Model architecture: `res_se_cnn`
+
+```text
+Input [B, 3, H, W]
+ └─ Stem: Conv3x3/2-BN-ReLU → Conv3x3-BN-ReLU → MaxPool          [B,  32, H/4,  W/4]
+ └─ Stage 1: 2 × ResidualBlock(32)                                [B,  32, H/4,  W/4]
+ └─ Stage 2: 2 × ResidualBlock(64,  stride 2)                     [B,  64, H/8,  W/8]
+ └─ Stage 3: 2 × ResidualBlock(128, stride 2)                     [B, 128, H/16, W/16]
+ └─ Stage 4: 2 × ResidualBlock(256, stride 2)  ← Grad-CAM layer   [B, 256, H/32, W/32]
+ └─ GlobalAvgPool → Dropout → Linear(256 → classes)               [B, classes]  (logits)
+
+ResidualBlock: x → Conv-BN-ReLU → Conv-BN → SE(channel attention) → (+ shortcut) → ReLU
+```
+
+* **Residual connections** (He et al., 2016) make deeper networks easier to optimize. A 1×1
+  projection on the shortcut handles changes in shape.
+* **Squeeze-and-Excitation** (Hu et al., 2018) re-weights channels using global context.
+* **Zero-initialized last BN** in each block, so every block starts as an identity mapping.
+* **Kaiming initialization**, **global average pooling** (any input size works) and
+  **dropout** before the classifier.
+
+## Installation
+
+```bash
+git clone https://github.com/theluu/MD-Image-Classfication.git
+cd MD-Image-Classfication
+python -m venv .venv && source .venv/bin/activate
+pip install -r requirements.txt          # add requirements-dev.txt for tests / ONNX
+```
+
+> **Intel Macs:** the last PyTorch release for macOS x86-64 is 2.2.2. Use Python 3.11 and
+> `pip install "torch==2.2.2" "torchvision==0.17.2" "numpy<2"`.
+> **NVIDIA GPUs:** install the CUDA build from [pytorch.org](https://pytorch.org/get-started/locally/).
+
+## Usage
+
+### Train
+
+```bash
+python train.py --list-devices                                   # what can this machine use?
+python train.py --model res_se_cnn --epochs 30 --run-name res_se_cnn       # device auto-detected
+python train.py --model resnet18 --device cuda:1 --amp --channels-last     # 2nd NVIDIA GPU, mixed precision
+python train.py --model res_se_cnn --device cpu --image-size 160 --ema
+```
+
+Each run writes the following to `runs/<run-name>/`: `best.pt`, `last.pt`, `config.json`,
+`history.csv`, `curves.png`, `metrics.json`, confusion matrices and ROC curves for val and test.
+
+**Resume after an interruption** (power loss, Ctrl-C, closed laptop). `last.pt` is saved after
+every epoch. Resuming restores the weights, optimizer, LR schedule, EMA, history, best score,
+early-stopping counter and RNG state:
+
+```bash
+python train.py --model res_se_cnn --run-name res_se_cnn --resume auto    # continue runs/res_se_cnn/last.pt
+python train.py --model res_se_cnn --run-name res_se_cnn --resume auto --epochs 50   # train for longer
+```
+
+<details>
+<summary>All training options</summary>
+
+| Flag | Default | Description |
+|---|---|---|
+| `--model` | `res_se_cnn` | `simple_cnn`, `res_se_cnn` or `resnet18` |
+| `--device` | `auto` | `auto`, `cpu`, `cuda`, `cuda:N`, `mps` |
+| `--image-size` / `--batch-size` | 224 / 32 | input resolution and batch size |
+| `--epochs` / `--patience` | 30 / 8 | max epochs, early stopping (0 = off) |
+| `--lr` / `--weight-decay` / `--warmup-epochs` | 1e-3 / 1e-4 / 1 | AdamW and warm-up + cosine schedule |
+| `--balance` | `weights` | `none`, `weights` (class-weighted loss) or `sampler` (oversampling) |
+| `--monitor` | `macro_f1` | metric used for the best checkpoint / early stopping |
+| `--label-smoothing`, `--grad-clip`, `--dropout` | | regularization |
+| `--ema`, `--ema-decay` | off, 0.998 | evaluate and save an exponential moving average of the weights |
+| `--amp`, `--channels-last`, `--compile` | off | speed optimizations (AMP on CUDA only) |
+| `--hflip` | off | horizontal flips (off by default: X-ray anatomy is not symmetric) |
+| `--no-pretrained`, `--freeze-backbone` | | ResNet-18 transfer learning options |
+| `--resume` | | path to `last.pt`, or `auto` |
+| `--seed`, `--deterministic` | 42 | reproducibility |
+</details>
+
+### Evaluate
+
+```bash
+python evaluate.py --checkpoint runs/res_se_cnn/best.pt --split test
+```
+```text
+class        precision    recall   specif.        f1  support
+NORMAL          0.9231    0.9123    0.9684    0.9176      171
+PNEUMONIA       0.9637    0.9684    0.9123    0.9660      411
+
+accuracy               0.9519
+balanced_accuracy      0.9403
+macro_f1               0.9418
+roc_auc                0.9871
+```
+
+### Predict and explain
+
+```bash
+python predict.py --checkpoint runs/res_se_cnn/best.pt --images path/to/xray.jpg --gradcam cam_out/
+python predict.py --checkpoint runs/res_se_cnn/optimized/int8_static.ts --images data/test/NORMAL
+```
+
+### Optimize and quantize for deployment
+
+```bash
+pip install onnx onnxruntime            # optional, for --onnx
+python optimize.py --checkpoint runs/res_se_cnn/best.pt --split test --onnx
+```
+
+| Variant | Technique |
+|---|---|
+| `fp32` | traced and frozen TorchScript |
+| `fp32_fused` | Conv + BatchNorm folded into one convolution (mathematically identical) |
+| `int8_dynamic` | dynamic quantization of `Linear` layers (INT8 weights) |
+| `int8_static` | **post-training static quantization**: Conv-BN-ReLU fusion, observers calibrated on training images, then INT8 weights *and* activations (`x86`/`fbgemm` backend; `qnnpack` on ARM) |
+| `onnxruntime_fp32` | ONNX export (dynamic batch axis), run with ONNX Runtime |
+
+Every variant is saved as a self-contained file (class names and image size are embedded) and
+benchmarked on size, p50/p90 latency, throughput, accuracy, macro-F1 and AUC. This makes the
+speed-versus-accuracy trade-off visible.
+
+## Project structure
+
+```text
+├── classifier/            # reusable library
+│   ├── data.py            # ImageFolder datasets, augmentation, class weights, samplers
+│   ├── models.py          # SimpleCNN, ResSECNN (residual + SE), ResNet-18 transfer, registry
+│   ├── metrics.py         # MetricTracker: accuracy, F1, sensitivity/specificity, AUC, confusion matrix
+│   ├── engine.py          # train / eval loops (AMP, grad clipping, EMA, channels_last)
+│   ├── ema.py             # exponential moving average of weights
+│   ├── gradcam.py         # Grad-CAM explanations
+│   ├── visualize.py       # learning curves, confusion matrix, ROC plots
+│   └── utils.py           # device selection, seeding, checkpoints
+├── train.py               # training CLI
+├── evaluate.py            # evaluation CLI
+├── predict.py             # inference + Grad-CAM CLI (.pt or quantized .ts)
+├── optimize.py            # fusion, INT8 quantization, TorchScript/ONNX, benchmark
+├── scripts/
+│   ├── download_data.py   # dataset download (Hugging Face mirror or Roboflow API)
+│   └── make_assets.py     # README figures and tables
+├── tests/                 # pytest: models, metrics (vs sklearn), devices, end-to-end, quantization
+└── .github/workflows/ci.yml
+```
+
+## Testing
+
+```bash
+pip install -r requirements-dev.txt
+pytest            # 27 tests, about 3 minutes on CPU
+ruff check .
+```
+
+## Limitations and next steps
+
+* **This is not a medical device.** The project is for research and education only.
+* The test images come from the same hospital as the training images, so these scores do not
+  show generalization to other scanners or populations.
+* The validation curve fluctuates between epochs, which is typical for small medical datasets
+  with BatchNorm. `--ema` and a lower learning rate smooth it out.
+* Grad-CAM sometimes highlights areas outside the lungs (labels, diaphragm). This is a known
+  shortcut-learning risk. Lung segmentation or cropping would reduce it.
+* Ideas for future work: quantization-aware training, k-fold cross-validation, threshold
+  tuning for a target sensitivity, test-time augmentation, and a web demo (Gradio / FastAPI).
+
+## References
+
+* Kermany et al., *Identifying Medical Diagnoses and Treatable Diseases by Image-Based Deep Learning*, Cell 2018.
+* He et al., *Deep Residual Learning for Image Recognition*, CVPR 2016.
+* Hu et al., *Squeeze-and-Excitation Networks*, CVPR 2018.
+* Selvaraju et al., *Grad-CAM: Visual Explanations from Deep Networks*, ICCV 2017.
+* Jacob et al., *Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference*, CVPR 2018.
+
+## License
+
+Code: [MIT](LICENSE). Dataset: CC BY 4.0 (Roboflow Universe / Kermany et al.).
