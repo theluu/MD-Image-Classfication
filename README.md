@@ -31,25 +31,40 @@ Grad-CAM explainability → **INT8 quantization and ONNX export** for deployment
 ## Results
 
 The models were trained on a 2019 MacBook Pro (Intel i7, AMD GPU via `--device auto` → MPS) at **160×160**.
-`res_se_cnn`: 16 epochs (early-stopped, lr 2e-3). `resnet18`: 8 epochs of fine-tuning (lr 3e-4).
+`simple_cnn`: 11 epochs. `res_se_cnn`: 16 epochs (lr 2e-3). `res_se_cnn_ema`: same settings plus `--ema`. `resnet18`: 8 epochs of fine-tuning (lr 3e-4). All runs except ResNet-18 were early-stopped on validation macro-F1.
 Scores are on the **held-out test split (582 images)**, using the checkpoint with the best
 validation macro-F1.
 
 <!-- RESULTS_TABLE -->
 | Model | Params | Accuracy | Balanced acc. | Macro-F1 | ROC-AUC | Sensitivity (PNEUMONIA) | Specificity (PNEUMONIA) |
 |---|---:|---:|---:|---:|---:|---:|---:|
+| `simple_cnn` | 0.62 M | 93.30% | 92.69% | 0.9205 | 0.9743 | 94.16% | 91.23% |
 | `res_se_cnn` | 2.83 M | 95.19% | 94.03% | 0.9418 | 0.9871 | 96.84% | 91.23% |
+| `res_se_cnn_ema` | 2.83 M | 93.64% | 93.79% | 0.9255 | 0.9816 | 93.43% | 94.15% |
 | `resnet18` | 11.18 M | 96.56% | 96.88% | 0.9594 | 0.9936 | 96.11% | 97.66% |
 <!-- /RESULTS_TABLE -->
 
-The from-scratch `res_se_cnn` comes within about 1.4 points of ImageNet-pretrained ResNet-18 with **4× fewer parameters**.
-Transfer learning gives the best overall model (96.6% accuracy, 0.994 AUC, 97.7% specificity).
+What the comparison shows:
+* **Architecture matters:** residual connections and SE attention lift the from-scratch model from 93.3% (`simple_cnn`)
+  to 95.2% accuracy (AUC 0.974 → 0.987). That puts it within about 1.4 points of ImageNet-pretrained ResNet-18 with **4× fewer parameters**.
+* **Transfer learning** gives the best overall model (96.6% accuracy, 0.994 AUC, 97.7% specificity) after only 8 epochs.
+* **EMA ablation (`res_se_cnn_ema`):** EMA weights make validation much more stable. The lowest validation accuracy after
+  warm-up rises from 55% to 89% (compare the two curves below). However, validation macro-F1 plateaued early, so
+  early stopping kept epoch 6, while validation AUC kept improving to 0.994. That run therefore scores lower on test.
+  A smoother curve does not by itself mean a better checkpoint. Monitoring AUC, or tuning the decision threshold,
+  would be the next step.
 
 The learning curves, confusion matrix and ROC below are for `res_se_cnn`:
 
 | Learning curves | Confusion matrix (test) | ROC (test) |
 |---|---|---|
 | ![curves](assets/curves.png) | ![cm](assets/confusion_matrix_test.png) | ![roc](assets/roc_test.png) |
+
+<details>
+<summary>Learning curves with EMA weights (<code>res_se_cnn_ema</code>)</summary>
+
+![curves EMA](assets/curves_ema.png)
+</details>
 
 ### Optimization and quantization (CPU inference)
 
@@ -291,8 +306,8 @@ ruff check .
 * **This is not a medical device.** The project is for research and education only.
 * The test images come from the same hospital as the training images, so these scores do not
   show generalization to other scanners or populations.
-* The validation curve fluctuates between epochs, which is typical for small medical datasets
-  with BatchNorm. `--ema` and a lower learning rate smooth it out.
+* Without EMA the validation curve fluctuates between epochs, which is typical for small medical
+  datasets with BatchNorm. `--ema` smooths it out (see the ablation above).
 * Grad-CAM sometimes highlights areas outside the lungs (labels, diaphragm). This is a known
   shortcut-learning risk. Lung segmentation or cropping would reduce it.
 * Ideas for future work: quantization-aware training, k-fold cross-validation, threshold

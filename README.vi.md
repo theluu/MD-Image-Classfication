@@ -30,9 +30,13 @@ rồi **lượng tử hoá INT8 và xuất ONNX** để triển khai.
 
 | Model | Params | Accuracy | Balanced acc. | Macro-F1 | ROC-AUC | Sensitivity (PNEUMONIA) | Specificity (PNEUMONIA) |
 |---|---:|---:|---:|---:|---:|---:|---:|
+| `simple_cnn` | 0.62 M | 93.30% | 92.69% | 0.9205 | 0.9743 | 94.16% | 91.23% |
 | `res_se_cnn` | 2.83 M | 95.19% | 94.03% | 0.9418 | 0.9871 | 96.84% | 91.23% |
+| `res_se_cnn_ema` | 2.83 M | 93.64% | 93.79% | 0.9255 | 0.9816 | 93.43% | 94.15% |
 | `resnet18` | 11.18 M | 96.56% | 96.88% | 0.9594 | 0.9936 | 96.11% | 97.66% |
 
+- Residual và SE attention giúp model tự train tăng từ 93.3% (`simple_cnn`) lên 95.2%.
+- EMA làm đường cong validation ổn định hơn hẳn, nhưng early stopping theo macro-F1 dừng sớm ở epoch 6 nên điểm test thấp hơn. Chi tiết xem phần ablation trong README tiếng Anh.
 - `res_se_cnn` tự train từ đầu, ít hơn ResNet-18 4 lần tham số mà accuracy chỉ thấp hơn khoảng 1.4 điểm.
 - **Lượng tử hoá INT8 (static PTQ)** trên ResNet-18 giảm kích thước **4 lần** (44.7 → 11.3 MB),
   chạy nhanh hơn **3.1 lần** trên CPU, accuracy chỉ giảm 0.3 điểm.
