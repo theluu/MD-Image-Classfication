@@ -186,7 +186,7 @@
 
     $("stats").hidden = false;
     $("stat-time").textContent = `${r.ms.toFixed(0)} ms`;
-    $("stat-size").textContent = `${r.model.size_mb} MB · INT8`;
+    $("stat-size").textContent = `${r.model.size_mb} MB`;
     $("stat-input").textContent = `${cfg.image_size}×${cfg.image_size}`;
     $("stat-acc").textContent = `${(r.model.test_accuracy * 100).toFixed(1)}%`;
   }
@@ -198,7 +198,7 @@
   };
 
   function drawCam(r) {
-    const canvas = $("cam-canvas"), S = canvas.width, ctx = canvas.getContext("2d");
+    const canvas = $("cam-canvas"), S = canvas.width, ctx = canvas.getContext("2d", { willReadFrequently: true });
     ctx.drawImage(state.image, 0, 0, S, S);
     const base = ctx.getImageData(0, 0, S, S);
 
