@@ -30,7 +30,8 @@ Grad-CAM explainability → **INT8 quantization and ONNX export** for deployment
 
 ## Results
 
-The models were trained on a 2019 MacBook Pro (Intel i7, AMD GPU via MPS) at **160×160**.
+The models were trained on a 2019 MacBook Pro (Intel i7, AMD GPU via `--device auto` → MPS) at **160×160**.
+`res_se_cnn`: 16 epochs (early-stopped, lr 2e-3). `resnet18`: 8 epochs of fine-tuning (lr 3e-4).
 Scores are on the **held-out test split (582 images)**, using the checkpoint with the best
 validation macro-F1.
 
@@ -38,7 +39,13 @@ validation macro-F1.
 | Model | Params | Accuracy | Balanced acc. | Macro-F1 | ROC-AUC | Sensitivity (PNEUMONIA) | Specificity (PNEUMONIA) |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `res_se_cnn` | 2.83 M | 95.19% | 94.03% | 0.9418 | 0.9871 | 96.84% | 91.23% |
+| `resnet18` | 11.18 M | 96.56% | 96.88% | 0.9594 | 0.9936 | 96.11% | 97.66% |
 <!-- /RESULTS_TABLE -->
+
+The from-scratch `res_se_cnn` comes within about 1.4 points of ImageNet-pretrained ResNet-18 with **4× fewer parameters**.
+Transfer learning gives the best overall model (96.6% accuracy, 0.994 AUC, 97.7% specificity).
+
+The learning curves, confusion matrix and ROC below are for `res_se_cnn`:
 
 | Learning curves | Confusion matrix (test) | ROC (test) |
 |---|---|---|
@@ -47,7 +54,38 @@ validation macro-F1.
 ### Optimization and quantization (CPU inference)
 
 <!-- QUANT_TABLE -->
-*Run `python optimize.py --checkpoint runs/res_se_cnn/best.pt --onnx` to produce this table.*
+Measured with `python optimize.py --checkpoint runs/<model>/best.pt --split test --onnx --threads 4`
+(Intel i7-9750H, 4 threads, batch-1 latency, 160×160 input; accuracy is on the 582 test images).
+
+**ResNet-18 (11.2 M params)**
+
+| Variant | Size (MB) | Latency p50 (ms) | Speed-up | Throughput (img/s) | Accuracy | Macro-F1 | ROC-AUC |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fp32 | 44.71 | 20.53 | 1.00x | 62 | 0.9656 | 0.9594 | 0.9936 |
+| fp32_fused | 44.71 | 20.41 | 1.01x | 43 | 0.9656 | 0.9594 | 0.9936 |
+| int8_dynamic | 44.70 | 21.82 | 0.94x | 55 | 0.9656 | 0.9594 | 0.9936 |
+| int8_static | 11.30 | 6.53 | 3.14x | 136 | 0.9622 | 0.9555 | 0.9932 |
+| onnxruntime_fp32 | 44.70 | 11.59 | 1.77x | 103 | 0.9656 | 0.9594 | 0.9936 |
+
+**res_se_cnn (2.8 M params)**
+
+| Variant | Size (MB) | Latency p50 (ms) | Speed-up | Throughput (img/s) | Accuracy | Macro-F1 | ROC-AUC |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| fp32 | 11.33 | 6.14 | 1.00x | 167 | 0.9519 | 0.9418 | 0.9871 |
+| fp32_fused | 11.34 | 8.08 | 0.76x | 121 | 0.9519 | 0.9418 | 0.9871 |
+| int8_dynamic | 11.33 | 10.58 | 0.58x | 109 | 0.9519 | 0.9418 | 0.9871 |
+| int8_static | 2.95 | 5.01 | 1.23x | 213 | 0.9519 | 0.9418 | 0.9869 |
+| onnxruntime_fp32 | 11.33 | 4.41 | 1.39x | 277 | 0.9519 | 0.9418 | 0.9871 |
+
+Takeaways:
+* **Static INT8 quantization** cuts model size **4×** (44.7 → 11.3 MB) and makes ResNet-18 **3.1× faster**
+  on CPU. Accuracy drops by only 0.3 points and AUC is essentially unchanged.
+* **Dynamic quantization** only converts `Linear` layers. In a CNN almost all compute and weights are in
+  convolutions, so it gives no benefit here. This shows why static quantization is the right tool for CNNs.
+* **ONNX Runtime** is a strong FP32 option (1.4–1.8× faster than TorchScript) when INT8 is not wanted.
+* For the small `res_se_cnn` the gains are smaller: at a few milliseconds per image, the
+  quantize/dequantize overhead and the SE blocks (global pooling + multiplication) take a larger share of the time.
+  Timings were measured on a laptop running on battery, so differences of a few milliseconds are within noise.
 <!-- /QUANT_TABLE -->
 
 **Why these metrics?** The dataset is imbalanced (73% `PNEUMONIA`), so a model that always
@@ -179,6 +217,16 @@ accuracy               0.9519
 balanced_accuracy      0.9403
 macro_f1               0.9418
 roc_auc                0.9871
+```
+
+### Pre-trained weights
+
+The checkpoints (`.pt`) and the quantized INT8 TorchScript models (`.ts`) are attached to the
+[latest release](https://github.com/theluu/MD-Image-Classfication/releases/latest):
+
+```bash
+gh release download -R theluu/MD-Image-Classfication -p "res_se_cnn_best.pt" -D weights
+python predict.py --checkpoint weights/res_se_cnn_best.pt --images xray.jpg --gradcam cam/
 ```
 
 ### Predict and explain

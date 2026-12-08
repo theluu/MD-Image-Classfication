@@ -28,8 +28,15 @@ rồi **lượng tử hoá INT8 và xuất ONNX** để triển khai.
 
 ## Kết quả trên tập test (582 ảnh)
 
-Xem bảng đầy đủ trong [README.md](README.md#results). Mô hình `res_se_cnn` (2.8M tham số,
-ảnh 160×160) đạt accuracy **95.2%**, ROC-AUC **0.987**, độ nhạy với PNEUMONIA **96.8%**.
+| Model | Params | Accuracy | Balanced acc. | Macro-F1 | ROC-AUC | Sensitivity (PNEUMONIA) | Specificity (PNEUMONIA) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `res_se_cnn` | 2.83 M | 95.19% | 94.03% | 0.9418 | 0.9871 | 96.84% | 91.23% |
+| `resnet18` | 11.18 M | 96.56% | 96.88% | 0.9594 | 0.9936 | 96.11% | 97.66% |
+
+- `res_se_cnn` tự train từ đầu, ít hơn ResNet-18 4 lần tham số mà accuracy chỉ thấp hơn khoảng 1.4 điểm.
+- **Lượng tử hoá INT8 (static PTQ)** trên ResNet-18 giảm kích thước **4 lần** (44.7 → 11.3 MB),
+  chạy nhanh hơn **3.1 lần** trên CPU, accuracy chỉ giảm 0.3 điểm.
+  Bảng chi tiết xem trong [README.md](README.md#optimization-and-quantization-cpu-inference).
 
 ## Chạy nhanh
 
