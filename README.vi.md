@@ -42,7 +42,7 @@ bản FP32 hoặc bản INT8. Nếu máy chưa có trọng số, ứng dụng t�
   test so khớp với scikit-learn.
 - **Tối ưu cho triển khai:** gộp Conv+BN, dynamic quantization, **static PTQ INT8** (FX graph
   mode), TorchScript, ONNX Runtime, kèm benchmark kích thước, độ trễ và độ chính xác.
-- **Kỹ thuật phần mềm:** 33 test pytest, Ruff, CI trên GitHub Actions.
+- **Kỹ thuật phần mềm:** 42 test pytest, Ruff, CI trên GitHub Actions.
 
 ## Kết quả trên tập test (582 ảnh)
 
@@ -59,6 +59,23 @@ bản FP32 hoặc bản INT8. Nếu máy chưa có trọng số, ứng dụng t�
 - **Lượng tử hoá INT8 (static PTQ)** trên ResNet-18 giảm kích thước **4 lần** (44.7 → 11.3 MB),
   chạy nhanh hơn **3.1 lần** trên CPU, accuracy chỉ giảm 0.3 điểm.
   Bảng chi tiết xem trong [README.md](README.md#optimization-and-quantization-cpu-inference).
+
+## Phát hiện ảnh "không phải X-quang ngực" (OOD)
+
+Model phân loại luôn buộc phải chọn 1 trong 2 lớp. Ở phiên bản đầu, khi đưa vào một ảnh vẽ tay trên
+bảng trắng, demo vẫn trả lời "PNEUMONIA, độ tin cậy 98.5%". Vì vậy mỗi checkpoint giờ đi kèm một
+**bộ phát hiện dữ liệu ngoài phân phối (OOD)**:
+- Đo khoảng cách Mahalanobis từ đặc trưng CNN của ảnh tới phân phối đặc trưng của tập train
+  (phương pháp của Lee et al., NeurIPS 2018; ma trận hiệp phương sai ước lượng bằng Ledoit-Wolf).
+- Ngưỡng là percentile thứ 99.5 trên tập validation.
+- Ảnh vượt ngưỡng sẽ bị từ chối, không đưa ra chẩn đoán.
+
+Kết quả trên 570 ảnh OOD (ảnh tự nhiên, X-quang bàn tay, nhiễu):
+- ResNet-18 loại **100%**, Res-SE-CNN loại **98.8–100%**.
+- Vẫn chấp nhận **99.5–99.7%** ảnh X-quang ngực thật.
+- AUROC đạt 0.999–1.000. Nếu chỉ dựa vào độ tin cậy softmax, AUROC chỉ là 0.15–0.86.
+
+Bộ kiểm tra này hoạt động ở cả `predict.py`, giao diện Gradio và trang web.
 
 ## Chạy nhanh
 

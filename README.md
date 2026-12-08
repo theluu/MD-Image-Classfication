@@ -22,11 +22,12 @@ Grad-CAM explainability → **INT8 quantization and ONNX export** for deployment
 **▶ Try it in your browser: [theluu.github.io/MD-Image-Classfication](https://theluu.github.io/MD-Image-Classfication/)**. There is nothing to install,
 and the X-ray never leaves your device. The page runs the INT8-quantized ONNX models with
 [ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/) (WebAssembly). It downloads 3 MB for
-Res-SE-CNN or 11 MB for ResNet-18, then computes the prediction and the Grad-CAM heat-map locally in
+Res-SE-CNN or 12 MB for ResNet-18, then computes the prediction and the Grad-CAM heat-map locally in
 about 20–60 ms.
 
 How it works (`web/` + `scripts/export_web.py`):
-* The PyTorch model is exported to ONNX with **two outputs: logits and class activation maps**. For a
+* The PyTorch model is exported to ONNX with **three outputs: logits, class activation maps and an
+  out-of-distribution score**, so images that are not chest X-rays are rejected in the browser too. For a
   GAP → linear head, Grad-CAM equals `ReLU(Σ_k w_ck · A_k)`, so the browser can draw the heat-map without
   autograd. A unit test checks that this matches the PyTorch Grad-CAM.
 * ONNX Runtime dynamic quantization cuts the download **4×** (ResNet-18: 44.7 → 11.2 MB, test accuracy
@@ -58,9 +59,10 @@ the GitHub release.
 | **Hardware** | `--device auto | cpu | cuda | cuda:N | mps`: picks an NVIDIA GPU, then an Apple Metal GPU, then the CPU, and reports clear errors for unavailable devices |
 | **Metrics** | Accuracy, balanced accuracy, precision / recall (sensitivity) / specificity / F1 per class, macro & weighted F1, top-k, ROC-AUC, confusion matrix. Unit-tested against scikit-learn |
 | **Explainability** | Grad-CAM for every model (`predict.py --gradcam`) |
+| **Safety: OOD detection** | Mahalanobis out-of-distribution gate rejects inputs that are not chest X-rays (AUROC 0.999–1.000 vs 0.72–0.86 for softmax confidence) |
 | **Deployment** | Conv-BN fusion, dynamic & **static INT8 post-training quantization** (FX graph mode), TorchScript, ONNX + ONNX Runtime, with a benchmark of size, latency and accuracy |
 | **Demo** | [Live in-browser demo](https://theluu.github.io/MD-Image-Classfication/) (ONNX Runtime Web, INT8, Grad-CAM) on GitHub Pages, plus a local Gradio app |
-| **Engineering** | Modular package, CLI scripts, 33 pytest tests (unit + end-to-end), Ruff lint, GitHub Actions CI |
+| **Engineering** | Modular package, CLI scripts, 42 pytest tests (unit + end-to-end), Ruff lint, GitHub Actions CI |
 
 ## Results
 
@@ -99,6 +101,38 @@ The learning curves, confusion matrix and ROC below are for `res_se_cnn`:
 
 ![curves EMA](assets/curves_ema.png)
 </details>
+
+### Out-of-distribution detection: "is this even a chest X-ray?"
+
+A softmax classifier always answers with one of its classes. Fed a whiteboard sketch, the first
+version of the demo answered **"PNEUMONIA, 98.5% confidence"**. Softmax confidence is a poor guard
+against this: on hand X-rays, `res_se_cnn` is *more* confident than on real chest X-rays (AUROC 0.15).
+
+Each checkpoint therefore carries an **out-of-distribution (OOD) detector** (`classifier/ood.py`,
+following Lee et al., NeurIPS 2018):
+
+* Penultimate-layer features of the training images → mean and **Ledoit-Wolf shrunk covariance**
+  (the implementation is tested against scikit-learn).
+* Score = **Mahalanobis distance** of an input's features to that distribution.
+* Threshold = **99.5th percentile of the validation scores**, so about 0.5% of genuine X-rays are flagged by design.
+* `train.py` fits it automatically. `predict.py`, the Gradio app and the browser demo refuse to diagnose
+  inputs above the threshold. In the web demo the score is computed **inside the ONNX graph**, with the
+  INT8 graph's threshold re-calibrated on the validation split.
+
+Evaluated on 570 OOD images that were never used for fitting (`python scripts/download_data.py --ood`;
+`python scripts/calibrate_ood.py --checkpoint runs/<model>/best.pt --eval-dir data/ood`):
+
+| OOD group | n | ResNet-18 rejected | AUROC Mahalanobis | AUROC softmax | Res-SE-CNN rejected | AUROC Mahalanobis | AUROC softmax |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Natural photos (Tiny-ImageNet) | 400 | 100% | 1.000 | 0.819 | 98.8% | 0.999 | 0.721 |
+| Hand X-rays (Roboflow 100) | 150 | 100% | 1.000 | 0.864 | 100% | 1.000 | 0.149 |
+| Noise / flat images | 20 | 100% | 1.000 | 0.847 | 100% | 1.000 | 0.204 |
+| *Chest X-rays (test) accepted* | 582 | *99.7%* | | | *99.5%* | | |
+
+![OOD scores](assets/ood_scores.png)
+
+The whiteboard sketch scores 4021 for ResNet-18 (threshold 1164) and is rejected. Hand X-rays are
+the hardest case, since they share the modality, but they still separate cleanly.
 
 ### Optimization and quantization (CPU inference)
 
@@ -249,6 +283,7 @@ python train.py --model res_se_cnn --run-name res_se_cnn --resume auto --epochs 
 | `--hflip` | off | horizontal flips (off by default: X-ray anatomy is not symmetric) |
 | `--no-pretrained`, `--freeze-backbone` | | ResNet-18 transfer learning options |
 | `--resume` | | path to `last.pt`, or `auto` |
+| `--no-ood` | | skip fitting the out-of-distribution detector stored in `best.pt` |
 | `--seed`, `--deterministic` | 42 | reproducibility |
 </details>
 
@@ -277,6 +312,16 @@ The checkpoints (`.pt`) and the quantized INT8 TorchScript models (`.ts`) are at
 gh release download -R theluu/MD-Image-Classfication -p "res_se_cnn_best.pt" -D weights
 python predict.py --checkpoint weights/res_se_cnn_best.pt --images xray.jpg --gradcam cam/
 ```
+
+### Out-of-distribution check
+
+```bash
+python scripts/download_data.py --ood                    # natural photos, hand X-rays, noise (needs pyarrow)
+python scripts/calibrate_ood.py --checkpoint runs/resnet18/best.pt --eval-dir data/ood
+python predict.py --checkpoint runs/resnet18/best.pt --images whiteboard_sketch.png
+# whiteboard_sketch.png: REJECTED, out-of-distribution: does not resemble the training images (OOD score 4021 > threshold 1164)
+```
+`--no-ood` disables the check. For INT8 TorchScript models, pass `--ood-checkpoint runs/<model>/best.pt`.
 
 ### Predict and explain
 
@@ -314,6 +359,7 @@ speed-versus-accuracy trade-off visible.
 │   ├── engine.py          # train / eval loops (AMP, grad clipping, EMA, channels_last)
 │   ├── ema.py             # exponential moving average of weights
 │   ├── gradcam.py         # Grad-CAM explanations
+│   ├── ood.py             # Mahalanobis out-of-distribution detector (Ledoit-Wolf covariance)
 │   ├── visualize.py       # learning curves, confusion matrix, ROC plots
 │   └── utils.py           # device selection, seeding, checkpoints
 ├── train.py               # training CLI
@@ -324,7 +370,8 @@ speed-versus-accuracy trade-off visible.
 ├── web/                   # static in-browser demo (GitHub Pages, ONNX Runtime Web)
 ├── scripts/
 │   ├── download_data.py   # dataset download (Hugging Face mirror or Roboflow API)
-│   ├── export_web.py      # ONNX export with CAM output + INT8 quantization for the browser
+│   ├── export_web.py      # ONNX export with CAM + OOD outputs, INT8 quantization for the browser
+│   ├── calibrate_ood.py   # fit / evaluate the OOD detector, AUROC report and histogram
 │   └── make_assets.py     # README figures and tables
 ├── tests/                 # pytest: models, metrics (vs sklearn), devices, end-to-end, quantization
 └── .github/workflows/ci.yml
@@ -334,7 +381,7 @@ speed-versus-accuracy trade-off visible.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest            # 33 tests, about 3 minutes on CPU
+pytest            # 42 tests, about 3 minutes on CPU
 ruff check .
 ```
 
@@ -347,6 +394,9 @@ ruff check .
   datasets with BatchNorm. `--ema` smooths it out (see the ablation above).
 * Grad-CAM sometimes highlights areas outside the lungs (labels, diaphragm). This is a known
   shortcut-learning risk. Lung segmentation or cropping would reduce it.
+* The OOD gate catches inputs that are clearly not pediatric chest X-rays. It does **not** guarantee
+  reliability on chest X-rays from other hospitals or of adults (a subtle distribution shift), and
+  about 0.5% of valid images are rejected by design.
 * Ideas for future work: quantization-aware training, k-fold cross-validation, threshold
   tuning for a target sensitivity, and test-time augmentation.
 
@@ -356,6 +406,8 @@ ruff check .
 * He et al., *Deep Residual Learning for Image Recognition*, CVPR 2016.
 * Hu et al., *Squeeze-and-Excitation Networks*, CVPR 2018.
 * Selvaraju et al., *Grad-CAM: Visual Explanations from Deep Networks*, ICCV 2017.
+* Lee et al., *A Simple Unified Framework for Detecting Out-of-Distribution Samples and Adversarial Attacks*, NeurIPS 2018.
+* Ledoit & Wolf, *A well-conditioned estimator for large-dimensional covariance matrices*, J. Multivariate Analysis 2004.
 * Jacob et al., *Quantization and Training of Neural Networks for Efficient Integer-Arithmetic-Only Inference*, CVPR 2018.
 
 ## License

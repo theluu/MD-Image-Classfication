@@ -44,7 +44,7 @@ def download(url: str, dest: Path) -> None:
         while chunk := response.read(1 << 20):
             f.write(chunk)
             done += len(chunk)
-            if total:
+            if total and (done * 10 // total) != ((done - len(chunk)) * 10 // total):
                 print(f"\r  {done / 1e6:7.1f} / {total / 1e6:.1f} MB", end="", flush=True)
     print()
 
@@ -87,9 +87,49 @@ def from_roboflow(out_dir: Path, tmp: Path, workspace: str, project: str, versio
                 shutil.move(str(child), out_dir / split)
 
 
+OOD_NATURAL = ("https://huggingface.co/datasets/zh-plus/tiny-imagenet/resolve/main/data/"
+               "valid-00000-of-00001-70d52db3c749a935.parquet")
+OOD_HAND_XRAY = "https://huggingface.co/datasets/Francesco/x-ray-rheumatology/resolve/main/dataset.tar.gz"
+
+
+def download_ood(out_dir: Path, tmp: Path) -> None:
+    """OOD benchmark: natural photos (Tiny-ImageNet val), hand X-rays (Roboflow 100), noise / flat images."""
+    import io
+    import tarfile
+
+    import numpy as np
+    from PIL import Image
+
+    ood = out_dir / "ood"
+    for name in ("natural", "hand_xray", "synthetic"):
+        shutil.rmtree(ood / name, ignore_errors=True)
+        (ood / name).mkdir(parents=True)
+
+    try:
+        import pyarrow.parquet as pq
+    except ImportError:
+        sys.exit("--ood needs pyarrow: pip install pyarrow")
+    download(OOD_NATURAL, tmp / "tin.parquet")
+    table = pq.read_table(tmp / "tin.parquet").to_pandas()
+    for i in range(0, len(table), 25):  # 400 images spread over the 200 classes
+        Image.open(io.BytesIO(table.iloc[i]["image"]["bytes"])).convert("RGB").save(ood / "natural" / f"{i:05d}.png")
+
+    download(OOD_HAND_XRAY, tmp / "hand.tar.gz")
+    with tarfile.open(tmp / "hand.tar.gz") as tf:
+        members = [m for m in tf.getmembers() if m.isfile() and Path(m.name).suffix.lower() in IMAGE_EXTS]
+        for i, m in enumerate(sorted(members, key=lambda m: m.name)[:150]):
+            Image.open(tf.extractfile(m)).convert("RGB").save(ood / "hand_xray" / f"{i:03d}.png")
+
+    rng = np.random.default_rng(0)
+    for i in range(10):
+        Image.fromarray(rng.integers(0, 255, (320, 320, 3), dtype=np.uint8)).save(ood / "synthetic" / f"noise_{i}.png")
+        flat = np.full((320, 320, 3), rng.integers(0, 255, 3), dtype=np.uint8)
+        Image.fromarray(flat).save(ood / "synthetic" / f"flat_{i}.png")
+
+
 def summarize(out_dir: Path) -> dict:
     summary = {}
-    for split_dir in sorted(p for p in out_dir.iterdir() if p.is_dir()):
+    for split_dir in sorted(p for p in out_dir.iterdir() if p.is_dir() and p.name != "ood"):
         summary[split_dir.name] = {
             cls.name: sum(1 for f in cls.iterdir() if f.suffix.lower() in IMAGE_EXTS)
             for cls in sorted(p for p in split_dir.iterdir() if p.is_dir())
@@ -106,7 +146,14 @@ def main(argv=None) -> None:
     p.add_argument("--version", type=int, default=2)
     p.add_argument("--api-key", default=os.environ.get("ROBOFLOW_API_KEY"))
     p.add_argument("--force", action="store_true", help="overwrite existing split folders")
+    p.add_argument("--ood", action="store_true", help="only download the out-of-distribution benchmark images")
     args = p.parse_args(argv)
+
+    if args.ood:
+        with tempfile.TemporaryDirectory() as tmp:
+            download_ood(Path(args.out), Path(tmp))
+        print(json.dumps(summarize(Path(args.out) / "ood"), indent=2))
+        return
 
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)

@@ -46,6 +46,17 @@ def test_train_evaluate_predict(tmp_path):
     assert len(results) == 6
     assert len(list((tmp_path / "cam").glob("*_cam.jpg"))) == 6
 
+    # train.py stores an OOD detector in best.pt; an image unlike the training data is rejected
+    assert "ood" in torch.load(run / "best.pt", weights_only=False)
+    odd = tmp_path / "odd.png"
+    checker = (np.indices((40, 40)).sum(axis=0) % 2 * 255).astype(np.uint8)
+    Image.fromarray(np.stack([checker, 255 - checker, checker], axis=-1)).save(odd)
+    [rejected] = predict.main(["--checkpoint", str(run / "best.pt"), "--device", "cpu", "--images", str(odd)])
+    assert rejected["in_distribution"] is False and rejected["prediction"] is None
+    [forced] = predict.main(["--checkpoint", str(run / "best.pt"), "--device", "cpu", "--images", str(odd),
+                             "--no-ood"])
+    assert forced["prediction"] in {"cat", "dog"}
+
 
 def test_resume(tmp_path):
     make_dataset(tmp_path / "data", n=4)

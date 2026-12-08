@@ -1,0 +1,25 @@
+{
+  "name": "resnet18",
+  "model_name": "resnet18",
+  "class_names": [
+    "NORMAL",
+    "PNEUMONIA"
+  ],
+  "image_size": 160,
+  "ood_threshold": 1164.0013746721024,
+  "ood_threshold_int8": 1139.1794555664073,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "files": {
+    "web_resnet18.onnx": 45.8,
+    "web_resnet18_int8.onnx": 12.3
+  }
+}

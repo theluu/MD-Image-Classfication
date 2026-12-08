@@ -1,0 +1,25 @@
+{
+  "name": "res_se_cnn",
+  "model_name": "res_se_cnn",
+  "class_names": [
+    "NORMAL",
+    "PNEUMONIA"
+  ],
+  "image_size": 160,
+  "ood_threshold": 511.0727667296237,
+  "ood_threshold_int8": 520.9356860351563,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "files": {
+    "web_res_se_cnn.onnx": 11.6,
+    "web_res_se_cnn_int8.onnx": 3.2
+  }
+}

@@ -47,12 +47,23 @@
       <p id="model-desc" class="muted small"></p>
 
       <p class="privacy">🔒 Your image never leaves this device. The quantized ONNX model runs locally with WebAssembly.</p>
+      <p class="privacy">🛡️ Inputs that do not look like chest X-rays are rejected by an out-of-distribution check
+        (Mahalanobis distance of the CNN features to the training set).</p>
     </section>
 
     <section class="card result" aria-live="polite" aria-labelledby="result-title">
       <h2 id="result-title">3 · Result</h2>
 
       <div id="status" class="status">Choose an image to start.</div>
+
+      <div id="ood" class="verdict ood" hidden>
+        <div class="verdict-label">Not a chest X-ray?</div>
+        <div class="verdict-text">This image is far from everything the model was trained on
+          (out-of-distribution score <b id="ood-score"></b> &gt; threshold <span id="ood-thr"></span>),
+          so no diagnosis is shown. A classifier always picks one of its classes, even for a cat photo,
+          so this check guards against confident nonsense.</div>
+        <button id="ood-override" type="button" class="link-btn">Show the raw prediction anyway</button>
+      </div>
 
       <div id="verdict" class="verdict" hidden>
         <div id="verdict-label" class="verdict-label"></div>
@@ -77,6 +88,7 @@
         <div><dt>INT8 model</dt><dd id="stat-size">–</dd></div>
         <div><dt>Input</dt><dd id="stat-input">–</dd></div>
         <div><dt>Test accuracy</dt><dd id="stat-acc">–</dd></div>
+        <div><dt>OOD score</dt><dd id="stat-ood">–</dd></div>
       </dl>
     </section>
   </main>

@@ -22,7 +22,7 @@ import torch
 from PIL import Image
 
 from classifier.data import build_transforms
-from predict import load_model
+from predict import load_model, load_ood, ood_score
 
 ROOT = Path(__file__).resolve().parent
 RELEASE_URL = "https://github.com/theluu/MD-Image-Classfication/releases/download/v1.0.0"
@@ -48,6 +48,11 @@ MODELS: dict[str, tuple[str, str, str]] = {
         "Static INT8 version of Res-SE-CNN · 2.9 MB · test acc 95.2 % · no Grad-CAM"),
 }
 DEFAULT_MODEL = "ResNet-18 · transfer learning"
+# INT8 TorchScript models carry no OOD statistics: their FP32 sibling gates the input instead.
+OOD_GATE = {
+    "ResNet-18 · INT8 quantized": "ResNet-18 · transfer learning",
+    "Res-SE-CNN · INT8 quantized": "Res-SE-CNN · trained from scratch",
+}
 POSITIVE_CLASS = "PNEUMONIA"
 CAM_DISPLAY_SIZE = 448
 
@@ -76,10 +81,29 @@ def get_model(model_label: str):
         from classifier.gradcam import GradCAM
         cam = GradCAM(model, model.cam_layer)
     params = sum(p.numel() for p in model.parameters())
+    detector = load_ood(str(path))
     with torch.no_grad():  # warm-up so the first timed request is representative
         for _ in range(3):
             model(torch.zeros(1, 3, image_size, image_size))
-    return model, class_names, image_size, cam, path, params
+    return model, class_names, image_size, cam, path, params, detector
+
+
+def check_ood(model_label: str, tensor: torch.Tensor) -> tuple[float, float] | None:
+    """(score, threshold) from the Mahalanobis detector of this model (or its FP32 sibling)."""
+    gate_model, *_, detector = get_model(OOD_GATE.get(model_label, model_label))
+    if detector is None:
+        return None
+    return ood_score(gate_model, detector, tensor), detector.threshold
+
+
+def rejected_html(score: float, threshold: float) -> str:
+    return (
+        '<div class="verdict" style="border-color:#b54708;background:#fffaeb">'
+        '<div class="verdict-label" style="color:#b54708">Not a chest X-ray?</div>'
+        '<div class="verdict-text">This image is far from everything the model was trained on '
+        f'(out-of-distribution score <b>{score:.0f}</b> &gt; threshold {threshold:.0f}), so no diagnosis is shown. '
+        "Upload a frontal chest X-ray, or untick the input check to see the raw prediction.</div></div>"
+    )
 
 
 def verdict_html(pred: str, prob: float) -> str:
@@ -95,14 +119,20 @@ def verdict_html(pred: str, prob: float) -> str:
     )
 
 
-def analyze(image: Image.Image | None, model_label: str, show_cam: bool = True):
+def analyze(image: Image.Image | None, model_label: str, show_cam: bool = True, ood_check: bool = True):
     """Return (verdict html, probabilities dict, Grad-CAM image or None, details markdown)."""
     if image is None:
         return ('<div class="verdict empty">Upload a chest X-ray or pick an example.</div>',
                 None, None, "")
-    model, class_names, image_size, cam, path, params = get_model(model_label)
+    model, class_names, image_size, cam, path, params, _ = get_model(model_label)
     image = image.convert("RGB")
     tensor = build_transforms(image_size, train=False)(image).unsqueeze(0)
+
+    ood = check_ood(model_label, tensor) if ood_check else None
+    if ood is not None and ood[0] > ood[1]:
+        details = (f"**Out-of-distribution score:** {ood[0]:.0f} (threshold {ood[1]:.0f}, the 99.5th percentile "
+                   "of validation X-rays). Mahalanobis distance of the CNN features to the training set.")
+        return rejected_html(*ood), None, None, details
 
     start = time.perf_counter()
     with torch.no_grad():
@@ -127,6 +157,7 @@ def analyze(image: Image.Image | None, model_label: str, show_cam: bool = True):
     weights = path.relative_to(ROOT) if path.is_relative_to(ROOT) else path
     details = (
         f"**Inference time (CPU):** {latency_ms:.1f} ms · **Input:** {image_size}×{image_size} · "
+        + (f"**OOD score:** {ood[0]:.0f} / {ood[1]:.0f} ✓ · " if ood is not None else "")
         + (f"**Parameters:** {params / 1e6:.2f} M" if path.suffix == ".pt"
            else f"**Model file:** {path.stat().st_size / 1e6:.1f} MB (INT8)")
         + f"  \n**Weights:** `{weights}`{note}"
@@ -173,6 +204,8 @@ def build_demo():
                 model_label = gr.Dropdown(list(MODELS), value=DEFAULT_MODEL, label="Model")
                 model_info = gr.Markdown(MODELS[DEFAULT_MODEL][2])
                 show_cam = gr.Checkbox(value=True, label="Show Grad-CAM heat-map")
+                ood_check = gr.Checkbox(value=True, label="Reject images that are not chest X-rays "
+                                        "(out-of-distribution check)")
                 with gr.Row():
                     clear = gr.Button("Clear")
                     run = gr.Button("Analyze", variant="primary")
@@ -194,12 +227,12 @@ def build_demo():
         )
 
         outputs = [verdict, probs, heatmap, details]
-        run.click(analyze, [image, model_label, show_cam], outputs)
-        image.change(lambda img, m, c: analyze(img, m, c) if img is not None else analyze(None, m),
-                     [image, model_label, show_cam], outputs)
+        inputs = [image, model_label, show_cam, ood_check]
+        run.click(analyze, inputs, outputs)
+        image.change(analyze, inputs, outputs)
         model_label.change(lambda m: MODELS[m][2], model_label, model_info)
-        model_label.change(analyze, [image, model_label, show_cam], outputs)
-        show_cam.change(analyze, [image, model_label, show_cam], outputs)
+        for control in (model_label, show_cam, ood_check):
+            control.change(analyze, inputs, outputs)
         clear.click(lambda: (None, *analyze(None, DEFAULT_MODEL)), None, [image, *outputs])
 
     launch_kwargs = {} if style_on_blocks else {"theme": theme, "css": CSS}

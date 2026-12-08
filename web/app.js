@@ -3,7 +3,7 @@
   "use strict";
 
   const $ = (id) => document.getElementById(id);
-  const state = { config: null, modelId: null, sessions: new Map(), image: null, last: null, runId: 0 };
+  const state = { config: null, modelId: null, sessions: new Map(), image: null, last: null, runId: 0, override: false };
 
   // ---------- setup ----------
   async function init() {
@@ -72,6 +72,7 @@
       if (item) loadImage(item.getAsFile());
     });
     $("alpha").addEventListener("input", () => state.last && drawCam(state.last));
+    $("ood-override").addEventListener("click", () => { state.override = true; if (state.last) render(state.last); });
   }
 
   // ---------- image + model loading ----------
@@ -81,6 +82,7 @@
     const img = new Image();
     img.onload = () => {
       state.image = img;
+      state.override = false;
       const prev = $("preview");
       prev.src = url;
       prev.hidden = false;
@@ -152,7 +154,8 @@
       const idx = probs.indexOf(Math.max(...probs));
       const [, C, h, w] = out.cam.dims;
       const cam = out.cam.data.slice(idx * h * w, (idx + 1) * h * w);
-      state.last = { probs, idx, cam, h, w, ms, model };
+      const ood = out.ood_score ? out.ood_score.data[0] : -1;
+      state.last = { probs, idx, cam, h, w, ms, model, ood };
       render(state.last);
       void C;
     } catch (err) {
@@ -167,9 +170,28 @@
     const positive = name === cfg.positive_class;
     $("status").hidden = true;
 
+    // Out-of-distribution gate: withhold the diagnosis unless the user explicitly overrides it.
+    const isOod = r.ood >= 0 && r.model.ood_threshold && r.ood > r.model.ood_threshold;
+    $("ood").hidden = !isOod;
+    $("stat-ood").textContent = r.ood >= 0 ? `${r.ood.toFixed(0)} / ${r.model.ood_threshold.toFixed(0)}${isOod ? " ✗" : " ✓"}` : "n/a";
+    if (isOod) {
+      $("ood-score").textContent = r.ood.toFixed(0);
+      $("ood-thr").textContent = r.model.ood_threshold.toFixed(0);
+      $("ood-override").hidden = state.override;
+      if (!state.override) {
+        ["verdict", "bars", "cam-block"].forEach((id) => ($(id).hidden = true));
+        $("stats").hidden = false;
+        $("stat-time").textContent = `${r.ms.toFixed(0)} ms`;
+        $("stat-size").textContent = `${r.model.size_mb} MB`;
+        $("stat-input").textContent = `${cfg.image_size}×${cfg.image_size}`;
+        $("stat-acc").textContent = `${(r.model.test_accuracy * 100).toFixed(1)}%`;
+        return;
+      }
+    }
+
     const v = $("verdict");
     v.hidden = false;
-    v.className = `verdict ${positive ? "pos" : "neg"}`;
+    v.className = `verdict ${positive ? "pos" : "neg"}${isOod ? " dimmed" : ""}`;
     $("verdict-label").textContent = name;
     $("verdict-text").innerHTML = `${positive ? "Signs of pneumonia detected" : "No signs of pneumonia detected"} · confidence <b>${p > 0.999 ? "&gt;99.9%" : (p * 100).toFixed(1) + "%"}</b>`;
 
@@ -245,7 +267,7 @@
       s.appendChild(bar);
     }
     if (kind === "loading" || kind === "error") {
-      ["verdict", "bars", "cam-block", "stats"].forEach((id) => ($(id).hidden = true));
+      ["ood", "verdict", "bars", "cam-block", "stats"].forEach((id) => ($(id).hidden = true));
     }
   }
 

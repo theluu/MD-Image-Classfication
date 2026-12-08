@@ -6,19 +6,21 @@
       "id": "res_se_cnn",
       "label": "Res-SE-CNN (from scratch)",
       "file": "models/web_res_se_cnn_int8.onnx",
-      "size_mb": 3,
+      "size_mb": 3.2,
       "description": "Residual CNN + Squeeze-and-Excitation, 2.8 M params, INT8",
       "test_accuracy": 0.9519,
-      "roc_auc": 0.987
+      "roc_auc": 0.987,
+      "ood_threshold": 520.9
     },
     {
       "id": "resnet18",
       "label": "ResNet-18 (transfer learning)",
       "file": "models/web_resnet18_int8.onnx",
-      "size_mb": 11.2,
+      "size_mb": 12.3,
       "description": "ImageNet-pretrained ResNet-18, 11.2 M params, INT8",
       "test_accuracy": 0.9622,
-      "roc_auc": 0.993
+      "roc_auc": 0.993,
+      "ood_threshold": 1139.2
     }
   ],
   "class_names": [

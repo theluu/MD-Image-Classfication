@@ -100,8 +100,13 @@ def save_json(data: Any, path: str | Path) -> None:
 
 
 def load_checkpoint(path: str | Path, device: torch.device | str = "cpu") -> dict:
-    """Load a checkpoint written by `train.py` (tensors are mapped onto `device`)."""
+    """Load a checkpoint written by `train.py`.
+
+    Tensors are always loaded onto the CPU (some devices, e.g. Apple MPS, cannot hold float64 tensors);
+    `model.load_state_dict` then copies the weights onto whatever device the model lives on.
+    `device` is kept for backwards compatibility and ignored."""
+    del device
     path = Path(path)
     if not path.is_file():
         raise FileNotFoundError(f"Checkpoint not found: {path}")
-    return torch.load(path, map_location=device, weights_only=False)
+    return torch.load(path, map_location="cpu", weights_only=False)

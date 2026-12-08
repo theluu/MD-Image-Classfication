@@ -17,11 +17,12 @@ from pathlib import Path
 import torch
 from torch import nn
 
-from classifier.data import create_dataloaders, inverse_frequency_weights
+from classifier.data import create_dataloaders, inverse_frequency_weights, load_split, make_loader
 from classifier.ema import ModelEMA
 from classifier.engine import evaluate, train_one_epoch
 from classifier.metrics import format_report
 from classifier.models import MODEL_REGISTRY, build_model
+from classifier.ood import fit_for_model
 from classifier.utils import available_devices, count_parameters, describe_device, save_json, select_device, set_seed
 from classifier.visualize import plot_confusion_matrix, plot_history, plot_roc
 
@@ -72,6 +73,8 @@ def parse_args(argv=None) -> argparse.Namespace:
     g.add_argument("--deterministic", action="store_true")
     g.add_argument("--output-dir", default="runs")
     g.add_argument("--run-name", default=None, help="default: <model>_<timestamp>")
+    g.add_argument("--no-ood", action="store_true",
+                   help="skip fitting the out-of-distribution detector stored in best.pt")
     g.add_argument("--resume", default=None, metavar="PATH|auto",
                    help="continue an interrupted run: path to last.pt, or 'auto' to use "
                         "<output-dir>/<run-name>/last.pt (requires --run-name)")
@@ -160,7 +163,7 @@ def main(argv=None) -> dict:
         else:
             raise FileNotFoundError(f"--resume checkpoint not found: {resume_path}")
     if resume_path:
-        state = torch.load(resume_path, map_location=device, weights_only=False)
+        state = torch.load(resume_path, map_location="cpu", weights_only=False)
         if state["model_name"] != args.model:
             raise SystemExit(f"Checkpoint is a '{state['model_name']}' model, not '{args.model}'")
         model.load_state_dict(state.get("train_state_dict", state["model_state_dict"]))
@@ -256,7 +259,7 @@ def main(argv=None) -> dict:
             break
 
     # Final report with the best checkpoint on val (and test if present).
-    best = torch.load(run_dir / "best.pt", map_location=device, weights_only=False)
+    best = torch.load(run_dir / "best.pt", map_location="cpu", weights_only=False)
     final_model = ema.module if ema else model
     final_model.load_state_dict(best["model_state_dict"])
     summary = {"best_epoch": best["epoch"], "monitor": args.monitor, "best_value": best_value}
@@ -269,6 +272,16 @@ def main(argv=None) -> dict:
                               run_dir / f"confusion_matrix_{split}.png", f"Confusion matrix ({split})")
         plot_roc(tracker.probs, tracker.targets, data.class_names, run_dir / f"roc_{split}.png")
         print(f"\n== {split} (best epoch {best['epoch']}) ==\n{format_report(metrics)}")
+    if not args.no_ood:
+        # Out-of-distribution gate: Mahalanobis distance of penultimate features, fitted on
+        # un-augmented training images and calibrated on validation (see classifier/ood.py).
+        plain = lambda ds: make_loader(load_split(args.data_dir, ds, args.image_size), args.batch_size,  # noqa: E731
+                                       False, args.num_workers, device)
+        detector = fit_for_model(final_model, plain("train"), plain("val"), device)
+        best["ood"] = detector.state_dict()
+        torch.save(best, run_dir / "best.pt")
+        summary["ood_threshold"] = detector.threshold
+        print(f"OOD detector fitted (threshold {detector.threshold:.1f}) and saved into best.pt")
     save_json(summary, run_dir / "metrics.json")
     print(f"\nArtifacts saved to {run_dir}")
     return summary
