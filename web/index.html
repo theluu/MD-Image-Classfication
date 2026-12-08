@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chest X-Ray Pneumonia Classifier · in-browser demo</title>
+  <meta name="description" content="CNN that detects pneumonia on chest X-rays, running fully in your browser with ONNX Runtime Web. Grad-CAM explanations, INT8 quantized models.">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>🫁</text></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="wrap">
+      <div class="brand">
+        <span class="logo" aria-hidden="true">🫁</span>
+        <div>
+          <h1>Chest X-Ray Pneumonia Classifier</h1>
+          <p class="tagline">A CNN that detects pneumonia and shows <em>where</em> it looks. It runs entirely in your browser.</p>
+        </div>
+      </div>
+      <nav class="links">
+        <a href="https://github.com/theluu/MD-Image-Classfication" target="_blank" rel="noopener">GitHub ↗</a>
+        <a href="https://github.com/theluu/MD-Image-Classfication#results" target="_blank" rel="noopener">Results ↗</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="wrap grid">
+    <section class="card" aria-labelledby="input-title">
+      <h2 id="input-title">1 · Choose an X-ray</h2>
+
+      <label id="dropzone" class="dropzone" tabindex="0">
+        <input id="file-input" type="file" accept="image/*" hidden>
+        <img id="preview" alt="" hidden>
+        <div id="drop-hint" class="drop-hint">
+          <svg width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M12 16V4m0 0-4 4m4-4 4 4M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+          <strong>Drop an image here</strong>
+          <span>or click to browse · paste with Ctrl/⌘+V</span>
+        </div>
+      </label>
+
+      <p class="label">Or try an example from the test set</p>
+      <div id="examples" class="examples"></div>
+
+      <h2 class="mt">2 · Model</h2>
+      <div id="models" class="segmented" role="radiogroup" aria-label="Model"></div>
+      <p id="model-desc" class="muted small"></p>
+
+      <p class="privacy">🔒 Your image never leaves this device. The quantized ONNX model runs locally with WebAssembly.</p>
+    </section>
+
+    <section class="card result" aria-live="polite" aria-labelledby="result-title">
+      <h2 id="result-title">3 · Result</h2>
+
+      <div id="status" class="status">Choose an image to start.</div>
+
+      <div id="verdict" class="verdict" hidden>
+        <div id="verdict-label" class="verdict-label"></div>
+        <div id="verdict-text" class="verdict-text"></div>
+      </div>
+
+      <div id="bars" class="bars" hidden></div>
+
+      <div id="cam-block" hidden>
+        <div class="cam-head">
+          <span class="label">Grad-CAM: regions that drove the prediction</span>
+          <label class="slider">Heat-map
+            <input id="alpha" type="range" min="0" max="100" value="50" aria-label="Heat-map opacity">
+          </label>
+        </div>
+        <canvas id="cam-canvas" width="448" height="448"></canvas>
+        <div class="legend"><span>low</span><i></i><span>high influence</span></div>
+      </div>
+
+      <dl id="stats" class="stats" hidden>
+        <div><dt>Inference</dt><dd id="stat-time">–</dd></div>
+        <div><dt>Model size</dt><dd id="stat-size">–</dd></div>
+        <div><dt>Input</dt><dd id="stat-input">–</dd></div>
+        <div><dt>Test accuracy</dt><dd id="stat-acc">–</dd></div>
+      </dl>
+    </section>
+  </main>
+
+  <footer class="wrap footer">
+    <p><strong>Not a medical device.</strong> This is a research and education demo and must not be used for diagnosis.
+      The models were trained on pediatric chest X-rays from a single hospital
+      (Kermany et al., <em>Cell</em> 2018; <a href="https://universe.roboflow.com/mohamed-traore-2ekkp/chest-x-rays-qjmia/dataset/2" target="_blank" rel="noopener">Roboflow Universe</a>, CC BY 4.0).</p>
+    <p class="muted">PyTorch → ONNX (INT8) → ONNX Runtime Web · <a href="https://github.com/theluu/MD-Image-Classfication" target="_blank" rel="noopener">source code</a></p>
+  </footer>
+
+  <script src="https://cdn.jsdelivr.net/npm/onnxruntime-web@1.20.1/dist/ort.min.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

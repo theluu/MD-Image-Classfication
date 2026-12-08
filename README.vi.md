@@ -8,7 +8,12 @@ rồi **lượng tử hoá INT8 và xuất ONNX** để triển khai.
 
 ![Grad-CAM](assets/gradcam.jpg)
 
-## Giao diện web để thử model
+## Demo trực tuyến
+
+**▶ Dùng thử ngay trên trình duyệt: [theluu.github.io/MD-Image-Classfication](https://theluu.github.io/MD-Image-Classfication/)**. Không cần cài đặt gì,
+ảnh không bị gửi đi đâu. Model INT8 (ONNX) chạy trực tiếp trong trình duyệt bằng ONNX Runtime Web và có hiển thị Grad-CAM.
+
+## Giao diện web chạy trên máy (Gradio)
 
 ![Demo](assets/demo.png)
 
@@ -37,7 +42,7 @@ bản FP32 hoặc bản INT8. Nếu máy chưa có trọng số, ứng dụng t�
   test so khớp với scikit-learn.
 - **Tối ưu cho triển khai:** gộp Conv+BN, dynamic quantization, **static PTQ INT8** (FX graph
   mode), TorchScript, ONNX Runtime, kèm benchmark kích thước, độ trễ và độ chính xác.
-- **Kỹ thuật phần mềm:** 30 test pytest, Ruff, CI trên GitHub Actions.
+- **Kỹ thuật phần mềm:** 33 test pytest, Ruff, CI trên GitHub Actions.
 
 ## Kết quả trên tập test (582 ảnh)
 

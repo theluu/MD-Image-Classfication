@@ -1,0 +1,58 @@
+{
+  "ort_version": "1.20.1",
+  "default": "res_se_cnn",
+  "models": [
+    {
+      "id": "res_se_cnn",
+      "label": "Res-SE-CNN (from scratch)",
+      "file": "models/web_res_se_cnn_int8.onnx",
+      "size_mb": 3,
+      "description": "Residual CNN + Squeeze-and-Excitation, 2.8 M params, INT8",
+      "test_accuracy": 0.9519,
+      "roc_auc": 0.987
+    },
+    {
+      "id": "resnet18",
+      "label": "ResNet-18 (transfer learning)",
+      "file": "models/web_resnet18_int8.onnx",
+      "size_mb": 11.2,
+      "description": "ImageNet-pretrained ResNet-18, 11.2 M params, INT8",
+      "test_accuracy": 0.9622,
+      "roc_auc": 0.993
+    }
+  ],
+  "class_names": [
+    "NORMAL",
+    "PNEUMONIA"
+  ],
+  "positive_class": "PNEUMONIA",
+  "image_size": 160,
+  "mean": [
+    0.485,
+    0.456,
+    0.406
+  ],
+  "std": [
+    0.229,
+    0.224,
+    0.225
+  ],
+  "examples": [
+    {
+      "file": "examples/normal_1.jpg",
+      "label": "NORMAL"
+    },
+    {
+      "file": "examples/normal_2.jpg",
+      "label": "NORMAL"
+    },
+    {
+      "file": "examples/pneumonia_1.jpg",
+      "label": "PNEUMONIA"
+    },
+    {
+      "file": "examples/pneumonia_2.jpg",
+      "label": "PNEUMONIA"
+    }
+  ]
+}

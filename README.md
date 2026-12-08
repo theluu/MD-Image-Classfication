@@ -6,6 +6,7 @@
 ![Python](https://img.shields.io/badge/python-3.9%2B-blue)
 ![PyTorch](https://img.shields.io/badge/PyTorch-2.x-ee4c2c)
 ![License](https://img.shields.io/badge/license-MIT-green)
+[![Live demo](https://img.shields.io/badge/demo-live%20in%20browser-1d4ed8)](https://theluu.github.io/MD-Image-Classfication/)
 
 A complete, tested **PyTorch** pipeline for medical image classification: it detects
 **pneumonia in pediatric chest X-rays** (`NORMAL` vs `PNEUMONIA`). It covers the full
@@ -16,7 +17,24 @@ Grad-CAM explainability → **INT8 quantization and ONNX export** for deployment
 *Top: test images. Bottom: Grad-CAM heat-maps showing the regions that drove each prediction
 (a green title means correct, red means wrong).*
 
-## Web demo
+## Live demo
+
+**▶ Try it in your browser: [theluu.github.io/MD-Image-Classfication](https://theluu.github.io/MD-Image-Classfication/)**. There is nothing to install,
+and the X-ray never leaves your device. The page runs the INT8-quantized ONNX models with
+[ONNX Runtime Web](https://onnxruntime.ai/docs/tutorials/web/) (WebAssembly). It downloads 3 MB for
+Res-SE-CNN or 11 MB for ResNet-18, then computes the prediction and the Grad-CAM heat-map locally in
+about 20–60 ms.
+
+How it works (`web/` + `scripts/export_web.py`):
+* The PyTorch model is exported to ONNX with **two outputs: logits and class activation maps**. For a
+  GAP → linear head, Grad-CAM equals `ReLU(Σ_k w_ck · A_k)`, so the browser can draw the heat-map without
+  autograd. A unit test checks that this matches the PyTorch Grad-CAM.
+* ONNX Runtime dynamic quantization cuts the download **4×** (ResNet-18: 44.7 → 11.2 MB, test accuracy
+  96.6% → 96.2%). Browser predictions match Python on the bundled examples (same class, probabilities
+  within 1.3 points).
+* A GitHub Actions workflow (`pages.yml`) fetches the models from the release and deploys `web/` to GitHub Pages.
+
+## Local web demo (Gradio)
 
 ![Web demo](assets/demo.png)
 
@@ -41,8 +59,8 @@ the GitHub release.
 | **Metrics** | Accuracy, balanced accuracy, precision / recall (sensitivity) / specificity / F1 per class, macro & weighted F1, top-k, ROC-AUC, confusion matrix. Unit-tested against scikit-learn |
 | **Explainability** | Grad-CAM for every model (`predict.py --gradcam`) |
 | **Deployment** | Conv-BN fusion, dynamic & **static INT8 post-training quantization** (FX graph mode), TorchScript, ONNX + ONNX Runtime, with a benchmark of size, latency and accuracy |
-| **Demo** | Gradio web app: upload an X-ray, switch between FP32 and INT8 models, see Grad-CAM and latency |
-| **Engineering** | Modular package, CLI scripts, 30 pytest tests (unit + end-to-end), Ruff lint, GitHub Actions CI |
+| **Demo** | [Live in-browser demo](https://theluu.github.io/MD-Image-Classfication/) (ONNX Runtime Web, INT8, Grad-CAM) on GitHub Pages, plus a local Gradio app |
+| **Engineering** | Modular package, CLI scripts, 33 pytest tests (unit + end-to-end), Ruff lint, GitHub Actions CI |
 
 ## Results
 
@@ -303,8 +321,10 @@ speed-versus-accuracy trade-off visible.
 ├── predict.py             # inference + Grad-CAM CLI (.pt or quantized .ts)
 ├── optimize.py            # fusion, INT8 quantization, TorchScript/ONNX, benchmark
 ├── app.py                 # Gradio web demo (upload → prediction + Grad-CAM)
+├── web/                   # static in-browser demo (GitHub Pages, ONNX Runtime Web)
 ├── scripts/
 │   ├── download_data.py   # dataset download (Hugging Face mirror or Roboflow API)
+│   ├── export_web.py      # ONNX export with CAM output + INT8 quantization for the browser
 │   └── make_assets.py     # README figures and tables
 ├── tests/                 # pytest: models, metrics (vs sklearn), devices, end-to-end, quantization
 └── .github/workflows/ci.yml
@@ -314,7 +334,7 @@ speed-versus-accuracy trade-off visible.
 
 ```bash
 pip install -r requirements-dev.txt
-pytest            # 30 tests, about 3 minutes on CPU
+pytest            # 33 tests, about 3 minutes on CPU
 ruff check .
 ```
 
@@ -328,7 +348,7 @@ ruff check .
 * Grad-CAM sometimes highlights areas outside the lungs (labels, diaphragm). This is a known
   shortcut-learning risk. Lung segmentation or cropping would reduce it.
 * Ideas for future work: quantization-aware training, k-fold cross-validation, threshold
-  tuning for a target sensitivity, test-time augmentation, and hosting the demo on Hugging Face Spaces.
+  tuning for a target sensitivity, and test-time augmentation.
 
 ## References
 
